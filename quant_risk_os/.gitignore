@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+.deps/
+quant_risk_os.db
+artifacts/
+frontend/node_modules/
+frontend/dist/
+.env

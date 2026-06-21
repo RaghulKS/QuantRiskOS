@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Environments
+.venv/
+venv/
+.env
+
+# Databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Project outputs
+artifacts/
+reports/
+data/raw/
+data/interim/
+data/processed/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/build/
+frontend/.env*
+
+# OS and editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+

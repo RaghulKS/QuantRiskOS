@@ -1,0 +1,16 @@
+fastapi>=0.111
+uvicorn[standard]>=0.30
+pydantic>=2.7
+SQLAlchemy>=2.0
+psycopg2-binary>=2.9
+pandas>=2.2
+numpy>=1.26
+scikit-learn>=1.4
+networkx>=3.3
+joblib>=1.4
+python-dotenv>=1.0
+pytest>=8.0
+
+# Optional advanced packages. Install only when your environment supports them:
+#   pip install xgboost shap mlflow torch torch-geometric
+# QuantRiskOS detects these at runtime and falls back cleanly when absent.

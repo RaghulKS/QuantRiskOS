@@ -1,0 +1,27 @@
+[project]
+name = "finance-ai-ml"
+environment = "local"
+
+[data]
+market_data_path = "examples/sample_market_data.csv"
+symbol = "ACME"
+
+[features]
+return_windows = [3, 5, 10]
+volatility_window = 5
+momentum_window = 5
+
+[model]
+alpha = 1.0
+train_fraction = 0.70
+prediction_threshold = 0.001
+
+[backtest]
+initial_cash = 100000.0
+transaction_cost_bps = 2.0
+slippage_bps = 1.0
+
+[outputs]
+artifact_dir = "artifacts"
+report_dir = "reports"
+

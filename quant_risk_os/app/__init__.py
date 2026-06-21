@@ -1,0 +1,2 @@
+"""QuantRiskOS application package."""
+
