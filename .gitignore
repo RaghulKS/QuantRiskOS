@@ -21,10 +21,14 @@ venv/
 
 # Project outputs
 artifacts/
+artifacts-ci/
 reports/
 data/raw/
 data/interim/
 data/processed/
+data/cache/
+quant_risk_os/data/cache/
+quant_risk_os/artifacts/
 
 # Frontend
 frontend/node_modules/

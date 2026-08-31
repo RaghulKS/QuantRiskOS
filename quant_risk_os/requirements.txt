@@ -9,6 +9,7 @@ scikit-learn>=1.4
 networkx>=3.3
 joblib>=1.4
 python-dotenv>=1.0
+httpx>=0.27
 pytest>=8.0
 
 # Optional advanced packages. Install only when your environment supports them:

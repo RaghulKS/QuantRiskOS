@@ -21,7 +21,10 @@ export default function RiskTable({ accounts, selectedAccount, onSelect }) {
           >
             <span>
               <strong>{row.account_id}</strong>
-              <small>{row.top_reason}</small>
+              <small>
+                {row.top_reason || "no reason"}
+                {row.confidence != null ? ` · conf ${Number(row.confidence).toFixed(2)}` : ""}
+              </small>
             </span>
             <span>{row.risk_score.toFixed(3)}</span>
             <span className={`band ${row.risk_band}`}>{row.risk_band}</span>

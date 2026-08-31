@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import dataclass, field
+
 import numpy as np
 import pandas as pd
 
@@ -35,7 +37,41 @@ FRAUD_FEATURE_COLUMNS = [
 ]
 
 
-def build_fraud_features(transactions: pd.DataFrame) -> pd.DataFrame:
+@dataclass
+class FraudFeatureContext:
+    """Train-fold statistics used to score later windows without label leakage."""
+
+    location_rates: dict[str, float] = field(default_factory=dict)
+    merchant_rates: dict[str, float] = field(default_factory=dict)
+    known_fraud_accounts: set[str] = field(default_factory=set)
+    global_amount_mean: float = 0.0
+    global_amount_std: float = 1.0
+    prior_fraud_rate: float = 0.0
+
+
+def fit_fraud_feature_context(transactions: pd.DataFrame) -> FraudFeatureContext:
+    tx = transactions.copy()
+    tx["is_fraud"] = tx["is_fraud"].astype(bool)
+    tx["log_amount"] = np.log1p(tx["amount"].astype(float))
+    location_rates = tx.groupby("location", observed=True)["is_fraud"].mean().to_dict()
+    merchant_rates = tx.groupby("merchant_id", observed=True)["is_fraud"].mean().to_dict()
+    known_fraud = set(tx.loc[tx["is_fraud"], "sender_account_id"].astype(str)) | set(
+        tx.loc[tx["is_fraud"], "receiver_account_id"].astype(str)
+    )
+    return FraudFeatureContext(
+        location_rates={str(k): float(v) for k, v in location_rates.items()},
+        merchant_rates={str(k): float(v) for k, v in merchant_rates.items()},
+        known_fraud_accounts=known_fraud,
+        global_amount_mean=float(tx["log_amount"].mean()),
+        global_amount_std=float(tx["log_amount"].std() or 1.0),
+        prior_fraud_rate=float(tx["is_fraud"].mean()),
+    )
+
+
+def build_fraud_features(
+    transactions: pd.DataFrame,
+    context: FraudFeatureContext | None = None,
+) -> pd.DataFrame:
     if transactions.empty:
         return pd.DataFrame(columns=["account_id", *FRAUD_FEATURE_COLUMNS, "target"])
 
@@ -43,8 +79,7 @@ def build_fraud_features(transactions: pd.DataFrame) -> pd.DataFrame:
     tx["timestamp"] = pd.to_datetime(tx["timestamp"])
     tx["is_fraud"] = tx["is_fraud"].astype(bool)
     tx["log_amount"] = np.log1p(tx["amount"].astype(float))
-    global_amount_mean = float(tx["log_amount"].mean())
-    global_amount_std = float(tx["log_amount"].std() or 1.0)
+    context = context or fit_fraud_feature_context(tx)
 
     account_stats = (
         tx.groupby("sender_account_id", observed=True)
@@ -68,15 +103,15 @@ def build_fraud_features(transactions: pd.DataFrame) -> pd.DataFrame:
     ).dt.total_seconds() / 86_400
     account_stats["active_days"] = account_stats["active_days"].clip(lower=1 / 24)
     account_stats["amount_z_score"] = (
-        np.log1p(account_stats["amount_mean"]) - global_amount_mean
-    ) / (global_amount_std + 1e-9)
+        np.log1p(account_stats["amount_mean"]) - context.global_amount_mean
+    ) / (context.global_amount_std + 1e-9)
     account_stats["account_age_risk"] = np.clip(1 - account_stats["min_account_age_days"] / 180, 0, 1)
 
     velocity = _max_hourly_velocity(tx)
-    location_risk = _location_risk(tx)
-    merchant_risk = _merchant_risk(tx)
-    shared_device = _shared_device_count(tx)
-    graph_features = compute_graph_features(tx)
+    location_risk = _location_risk(tx, context)
+    merchant_risk = _merchant_risk(tx, context)
+    shared_device = _shared_device_count(tx, context)
+    graph_features = compute_graph_features(tx, known_fraud_accounts=context.known_fraud_accounts)
 
     features = account_stats.merge(velocity, on="account_id", how="left")
     features = features.merge(location_risk, on="account_id", how="left")
@@ -85,8 +120,8 @@ def build_fraud_features(transactions: pd.DataFrame) -> pd.DataFrame:
     features = features.merge(graph_features, on="account_id", how="left")
 
     features["velocity_1h"] = features["velocity_1h"].fillna(0.0)
-    features["location_risk"] = features["location_risk"].fillna(0.0)
-    features["merchant_risk_score"] = features["merchant_risk_score"].fillna(0.0)
+    features["location_risk"] = features["location_risk"].fillna(context.prior_fraud_rate)
+    features["merchant_risk_score"] = features["merchant_risk_score"].fillna(context.prior_fraud_rate)
     features["shared_device_count"] = features["shared_device_count"].fillna(0.0)
     for col in GRAPH_FEATURES:
         default = 5.0 if col == "distance_to_known_fraud" else 0.0
@@ -184,9 +219,9 @@ def _max_hourly_velocity(tx: pd.DataFrame) -> pd.DataFrame:
     )
 
 
-def _location_risk(tx: pd.DataFrame) -> pd.DataFrame:
-    location_rates = tx.groupby("location", observed=True)["is_fraud"].mean().rename("location_rate")
-    tmp = tx.join(location_rates, on="location")
+def _location_risk(tx: pd.DataFrame, context: FraudFeatureContext) -> pd.DataFrame:
+    mapped = tx["location"].astype(str).map(context.location_rates).fillna(context.prior_fraud_rate)
+    tmp = tx.assign(location_rate=mapped)
     return (
         tmp.groupby("sender_account_id", observed=True)["location_rate"]
         .mean()
@@ -195,9 +230,9 @@ def _location_risk(tx: pd.DataFrame) -> pd.DataFrame:
     )
 
 
-def _merchant_risk(tx: pd.DataFrame) -> pd.DataFrame:
-    merchant_rates = tx.groupby("merchant_id", observed=True)["is_fraud"].mean().rename("merchant_rate")
-    tmp = tx.join(merchant_rates, on="merchant_id")
+def _merchant_risk(tx: pd.DataFrame, context: FraudFeatureContext) -> pd.DataFrame:
+    mapped = tx["merchant_id"].astype(str).map(context.merchant_rates).fillna(context.prior_fraud_rate)
+    tmp = tx.assign(merchant_rate=mapped)
     return (
         tmp.groupby("sender_account_id", observed=True)["merchant_rate"]
         .mean()
@@ -206,13 +241,15 @@ def _merchant_risk(tx: pd.DataFrame) -> pd.DataFrame:
     )
 
 
-def _shared_device_count(tx: pd.DataFrame) -> pd.DataFrame:
+def _shared_device_count(tx: pd.DataFrame, context: FraudFeatureContext) -> pd.DataFrame:
     device_account_counts = (
         tx.groupby("device_id", observed=True)["sender_account_id"].nunique().rename("device_account_count")
     )
     tmp = tx.join(device_account_counts, on="device_id")
-    fraud_devices = set(tx.loc[tx["is_fraud"], "device_id"])
-    tmp["fraud_shared_device"] = tx["device_id"].isin(fraud_devices).astype(int)
+    fraud_devices = set(
+        tmp.loc[tmp["sender_account_id"].astype(str).isin(context.known_fraud_accounts), "device_id"]
+    )
+    tmp["fraud_shared_device"] = tmp["device_id"].isin(fraud_devices).astype(int)
     tmp["shared_device_count"] = tmp["device_account_count"] * tmp["fraud_shared_device"]
     return (
         tmp.groupby("sender_account_id", observed=True)["shared_device_count"]

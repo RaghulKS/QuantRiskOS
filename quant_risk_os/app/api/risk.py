@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, Query
 
 from app.config import get_settings
 from app.database import read_table
-from app.schemas import AccountRiskDetail, DriftResponse, RiskAccount
+from app.schemas import AccountHistoryItem, AccountRiskDetail, DriftResponse, RiskAccount
 from app.services.feature_engineering import FRAUD_FEATURE_COLUMNS, build_fraud_features
 from app.services.graph_builder import graph_evidence_for_account
 from app.services.model_training import load_fraud_artifacts
@@ -23,6 +23,7 @@ def top_risk_accounts(limit: int = Query(default=25, ge=1, le=250)) -> list[Risk
     if predictions.empty:
         return []
     rows = predictions.sort_values("risk_score", ascending=False).head(limit)
+    version = str(load_fraud_artifacts()["metrics"].get("model_version", get_settings().model_version))
     return [
         RiskAccount(
             account_id=str(row.account_id),
@@ -30,6 +31,9 @@ def top_risk_accounts(limit: int = Query(default=25, ge=1, le=250)) -> list[Risk
             risk_band=str(row.risk_band),
             is_fraud_observed=bool(row.is_fraud_observed) if "is_fraud_observed" in rows else None,
             top_reason=str(row.top_reason) if "top_reason" in rows else None,
+            confidence=float(getattr(row, "confidence", 0.7)),
+            model_version=version,
+            data_origin=str(getattr(row, "data_origin", "synthetic")),
         )
         for row in rows.itertuples(index=False)
     ]
@@ -47,14 +51,28 @@ def account_risk(account_id: str) -> AccountRiskDetail:
     transactions = read_table("transactions")
     settings = get_settings()
     row = feat.iloc[0]
+    history = _account_history(transactions, account_id)
     return AccountRiskDetail(
         account_id=account_id,
         risk_score=float(pred["risk_score"].iloc[0]),
-        threshold=settings.risk_threshold,
+        threshold=float(artifacts_threshold(pred, settings.risk_threshold)),
         risk_band=str(pred["risk_band"].iloc[0]),
+        confidence=float(pred["confidence"].iloc[0]) if "confidence" in pred.columns else None,
+        model_version=str(load_fraud_artifacts()["metrics"].get("model_version", settings.model_version)),
+        data_origin=str(pred["data_origin"].iloc[0]) if "data_origin" in pred.columns else "synthetic",
         features={col: float(row[col]) for col in FRAUD_FEATURE_COLUMNS if col in row},
         graph_evidence=graph_evidence_for_account(transactions, account_id),
+        history=history,
     )
+
+
+@router.get("/risk/account/{account_id}/history", response_model=list[AccountHistoryItem])
+def account_history(account_id: str, limit: int = Query(default=25, ge=1, le=200)) -> list[AccountHistoryItem]:
+    transactions = read_table("transactions")
+    history = _account_history(transactions, account_id, limit=limit)
+    if not history:
+        raise HTTPException(status_code=404, detail=f"No history for account {account_id}.")
+    return history
 
 
 @router.get("/metrics/models")
@@ -63,11 +81,12 @@ def model_metrics() -> dict[str, Any]:
     registry = load_registry()
     metrics = {"registry": registry, "fraud": artifacts["metrics"]}
     settings = get_settings()
-    lob_metrics_path = settings.artifact_dir / "lob_metrics.json"
-    if lob_metrics_path.exists():
-        import json
+    for name, key in (("lob_metrics.json", "lob"), ("market_metrics.json", "market"), ("transaction_fraud_metrics.json", "transaction_fraud")):
+        path = settings.artifact_dir / name
+        if path.exists():
+            import json
 
-        metrics["lob"] = json.loads(lob_metrics_path.read_text(encoding="utf-8"))
+            metrics[key] = json.loads(path.read_text(encoding="utf-8"))
     return metrics
 
 
@@ -99,6 +118,37 @@ def _predictions_and_features() -> tuple[pd.DataFrame, pd.DataFrame]:
     predictions["is_fraud_observed"] = predictions["target"].astype(bool)
     predictions["top_reason"] = "heuristic score before model training"
     return predictions, features
+
+
+def _account_history(transactions: pd.DataFrame, account_id: str, limit: int = 25) -> list[AccountHistoryItem]:
+    if transactions.empty:
+        return []
+    subset = transactions.loc[
+        (transactions["sender_account_id"] == account_id) | (transactions["receiver_account_id"] == account_id)
+    ].sort_values("timestamp", ascending=False).head(limit)
+    items = []
+    for row in subset.itertuples(index=False):
+        items.append(
+            AccountHistoryItem(
+                transaction_id=str(row.transaction_id),
+                timestamp=str(row.timestamp),
+                amount=float(row.amount),
+                merchant_id=str(getattr(row, "merchant_id", "") or ""),
+                location=str(getattr(row, "location", "") or ""),
+                channel=str(getattr(row, "channel", "") or ""),
+                is_fraud=bool(row.is_fraud),
+            )
+        )
+    return items
+
+
+def artifacts_threshold(pred: pd.DataFrame, fallback: float) -> float:
+    metrics = load_fraud_artifacts()["metrics"]
+    value = metrics.get("threshold", fallback)
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return float(fallback)
 
 
 def _heuristic_risk_score(features: pd.DataFrame) -> np.ndarray:

@@ -3,54 +3,21 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "finance-ai-ml"
-version = "0.1.0"
-description = "Production-style finance AI/ML signal research platform"
+name = "quantriskos"
+version = "2.0.0"
+description = "Financial ML platform for calibrated fraud and market/liquidity risk intelligence"
 readme = "README.md"
 requires-python = ">=3.11"
-authors = [{ name = "Finance AI ML Team" }]
-dependencies = []
-
-[project.optional-dependencies]
-dev = [
-  "mypy>=1.10",
-  "pytest>=8.0",
-  "ruff>=0.5",
-]
-research = [
-  "ipykernel>=6.29",
-  "matplotlib>=3.8",
-  "numpy>=1.26",
-  "pandas>=2.2",
-  "scikit-learn>=1.4",
-]
-prod = [
-  "fastapi>=0.111",
-  "pydantic>=2.7",
-  "uvicorn>=0.30",
-]
-
-[project.scripts]
-finance-ai = "finance_ai_ml.cli:main"
-
-[tool.setuptools.packages.find]
-where = ["src"]
+license = { text = "MIT" }
 
 [tool.pytest.ini_options]
 addopts = "-q"
-testpaths = ["tests"]
+testpaths = ["quant_risk_os/app/tests"]
+pythonpath = ["quant_risk_os"]
 
 [tool.ruff]
-line-length = 100
+line-length = 120
 target-version = "py311"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM"]
-
-[tool.mypy]
-python_version = "3.11"
-warn_return_any = true
-warn_unused_configs = true
-strict = true
-packages = ["finance_ai_ml"]
-
+select = ["E", "F", "I", "UP"]

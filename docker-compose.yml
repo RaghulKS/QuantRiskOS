@@ -1,10 +1,35 @@
 services:
-  finance-ai:
-    build: .
-    volumes:
-      - ./artifacts:/app/artifacts
-      - ./reports:/app/reports
+  postgres:
+    image: postgres:16
     environment:
-      FINANCE_AI_ENV: local
-      FINANCE_AI_LOG_LEVEL: INFO
+      POSTGRES_USER: quant
+      POSTGRES_PASSWORD: quant
+      POSTGRES_DB: quant_risk_os
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U quant -d quant_risk_os"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
+  api:
+    build: .
+    environment:
+      DATABASE_URL: postgresql+psycopg2://quant:quant@postgres:5432/quant_risk_os
+      ARTIFACT_DIR: artifacts
+      REPORT_DIR: artifacts/reports
+      DATA_CACHE_DIR: data/cache
+      MODEL_VERSION: v2
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./quant_risk_os:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres_data:

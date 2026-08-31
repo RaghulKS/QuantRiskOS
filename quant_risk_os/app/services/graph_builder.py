@@ -29,7 +29,10 @@ def build_transaction_graph(transactions: pd.DataFrame) -> nx.DiGraph:
     return graph
 
 
-def compute_graph_features(transactions: pd.DataFrame) -> pd.DataFrame:
+def compute_graph_features(
+    transactions: pd.DataFrame,
+    known_fraud_accounts: set[str] | None = None,
+) -> pd.DataFrame:
     if transactions.empty:
         return pd.DataFrame(columns=["account_id"])
 
@@ -42,9 +45,12 @@ def compute_graph_features(transactions: pd.DataFrame) -> pd.DataFrame:
     components = list(nx.connected_components(undirected))
     component_size = {node: len(component) for component in components for node in component}
 
-    fraud_accounts = set(transactions.loc[transactions["is_fraud"], "sender_account_id"]) | set(
-        transactions.loc[transactions["is_fraud"], "receiver_account_id"]
-    )
+    if known_fraud_accounts is None:
+        fraud_accounts = set(transactions.loc[transactions["is_fraud"], "sender_account_id"]) | set(
+            transactions.loc[transactions["is_fraud"], "receiver_account_id"]
+        )
+    else:
+        fraud_accounts = set(known_fraud_accounts)
     distance_to_fraud = _multi_source_distance(undirected, fraud_accounts, cutoff=4)
     cycle_accounts = _cycle_indicator_accounts(graph)
 

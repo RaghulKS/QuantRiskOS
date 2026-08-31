@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+import numpy as np
 import pandas as pd
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.impute import SimpleImputer
@@ -155,3 +156,27 @@ def _train_pyg_graphsage(
         optional_dependency_used=True,
         note="Trained a PyTorch Geometric GraphSAGE classifier on graph-derived node features.",
     )
+
+
+def predict_graph_scores(result: GraphModelResult, features: pd.DataFrame) -> np.ndarray:
+    columns = [col for col in result.feature_columns if col in features.columns]
+    if not columns:
+        return np.zeros(len(features), dtype=float)
+    model = result.model
+    if result.model_type == "pyg_graphsage" and isinstance(model, dict) and PYG_AVAILABLE and torch is not None:
+        net = model["model"]
+        data = model["data"]
+        net.eval()
+        with torch.no_grad():
+            logits = net(data.x, data.edge_index)
+            probs = torch.softmax(logits, dim=1)[:, 1].cpu().numpy()
+        node_index = model["node_index"]
+        scores = np.zeros(len(features), dtype=float)
+        for i, account_id in enumerate(features["account_id"].astype(str)):
+            idx = node_index.get(account_id)
+            if idx is not None:
+                scores[i] = float(probs[idx])
+        return scores
+    if hasattr(model, "predict_proba"):
+        return np.asarray(model.predict_proba(features[columns])[:, 1], dtype=float)
+    return np.zeros(len(features), dtype=float)

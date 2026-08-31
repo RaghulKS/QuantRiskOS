@@ -143,3 +143,19 @@ class CaseOutcome(Base):
     analyst_decision: Mapped[str] = mapped_column(String(64))
     loss_amount: Mapped[float] = mapped_column(Float)
     notes: Mapped[str] = mapped_column(Text)
+
+
+class MarketBar(Base):
+    __tablename__ = "market_bars"
+
+    bar_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    timestamp: Mapped[datetime] = mapped_column(DateTime, index=True)
+    symbol: Mapped[str] = mapped_column(String(32), index=True)
+    venue: Mapped[str] = mapped_column(String(32))
+    open: Mapped[float] = mapped_column(Float)
+    high: Mapped[float] = mapped_column(Float)
+    low: Mapped[float] = mapped_column(Float)
+    close: Mapped[float] = mapped_column(Float)
+    volume: Mapped[float] = mapped_column(Float)
+    data_origin: Mapped[str] = mapped_column(String(64), default="real_public")
+    dataset_id: Mapped[str] = mapped_column(String(64), default="binance_public_klines")

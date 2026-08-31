@@ -12,6 +12,7 @@ from sklearn.metrics import (
     recall_score,
     roc_auc_score,
 )
+import pandas as pd
 
 
 def binary_classification_metrics(
@@ -128,6 +129,52 @@ def cost_based_fraud_evaluation(
         "review_cost": float(total_review_cost),
         "net_value": float(net_value),
     }
+
+
+def subgroup_metrics(
+    y_true: np.ndarray,
+    y_score: np.ndarray,
+    groups: np.ndarray,
+) -> dict[str, Any]:
+    y_true = np.asarray(y_true).astype(int)
+    y_score = np.asarray(y_score).astype(float)
+    groups = np.asarray(groups).astype(str)
+    out: dict[str, Any] = {}
+    for group in sorted(set(groups)):
+        mask = groups == group
+        if mask.sum() < 8 or len(set(y_true[mask])) < 2:
+            out[group] = {"rows": int(mask.sum()), "pr_auc": None, "roc_auc": None}
+            continue
+        out[group] = {
+            "rows": int(mask.sum()),
+            "pr_auc": _safe_metric(average_precision_score, y_true[mask], y_score[mask]),
+            "roc_auc": _safe_metric(roc_auc_score, y_true[mask], y_score[mask]),
+            "positive_rate": float(y_true[mask].mean()),
+        }
+    return out
+
+
+def temporal_stability(
+    y_true: np.ndarray,
+    y_score: np.ndarray,
+    timestamps: np.ndarray,
+    n_buckets: int = 3,
+) -> dict[str, Any]:
+    order = np.argsort(pd.to_datetime(timestamps).astype(np.int64))
+    y_true = np.asarray(y_true).astype(int)[order]
+    y_score = np.asarray(y_score).astype(float)[order]
+    edges = np.array_split(np.arange(len(y_true)), n_buckets)
+    buckets = {}
+    for i, idx in enumerate(edges, start=1):
+        if len(idx) < 8 or len(set(y_true[idx])) < 2:
+            buckets[f"bucket_{i}"] = {"rows": int(len(idx)), "pr_auc": None}
+            continue
+        buckets[f"bucket_{i}"] = {
+            "rows": int(len(idx)),
+            "pr_auc": _safe_metric(average_precision_score, y_true[idx], y_score[idx]),
+            "roc_auc": _safe_metric(roc_auc_score, y_true[idx], y_score[idx]),
+        }
+    return buckets
 
 
 def _safe_metric(func, *args, **kwargs) -> float:

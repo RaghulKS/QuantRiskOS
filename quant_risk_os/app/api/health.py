@@ -17,5 +17,7 @@ def health() -> HealthResponse:
         database="sqlite" if settings.is_sqlite else "postgresql",
         transactions=count_rows("transactions"),
         lob_events=count_rows("limit_order_book_events"),
+        market_bars=count_rows("market_bars"),
+        model_version=settings.model_version,
     )
 

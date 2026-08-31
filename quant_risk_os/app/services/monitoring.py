@@ -51,6 +51,8 @@ def register_model(
     known_limitations: list[str],
     approval_status: str = "pending_model_risk_review",
     artifact_dir: Path | None = None,
+    domain: str = "unspecified",
+    data_origin: str = "unknown",
 ) -> dict[str, Any]:
     settings = ensure_runtime_dirs()
     out_dir = artifact_dir or settings.artifact_dir
@@ -59,6 +61,8 @@ def register_model(
     record = {
         "model_name": model_name,
         "model_version": model_version,
+        "domain": domain,
+        "data_origin": data_origin,
         "training_date": datetime.now(UTC).isoformat(),
         "dataset_size": int(dataset_size),
         "feature_list": feature_list,
@@ -78,15 +82,23 @@ def register_model(
     return record
 
 
-def save_feature_reference(features: pd.DataFrame, feature_columns: list[str], artifact_dir: Path) -> Path:
+def save_feature_reference(
+    features: pd.DataFrame,
+    feature_columns: list[str],
+    artifact_dir: Path,
+    filename: str = "fraud_feature_reference.json",
+) -> Path:
+    numeric = features[feature_columns]
+    quantiles = numeric.quantile([0.1, 0.5, 0.9], numeric_only=True).to_dict()
     reference = {
         "created_at": datetime.now(UTC).isoformat(),
         "feature_columns": feature_columns,
-        "means": features[feature_columns].mean(numeric_only=True).to_dict(),
-        "stds": features[feature_columns].std(numeric_only=True).replace(0, 1).to_dict(),
-        "missing_rates": features[feature_columns].isna().mean().to_dict(),
+        "means": numeric.mean(numeric_only=True).to_dict(),
+        "stds": numeric.std(numeric_only=True).replace(0, 1).to_dict(),
+        "missing_rates": numeric.isna().mean().to_dict(),
+        "quantiles": quantiles,
     }
-    path = artifact_dir / "fraud_feature_reference.json"
+    path = artifact_dir / filename
     path.write_text(json.dumps(reference, indent=2, default=json_default), encoding="utf-8")
     return path
 
@@ -138,6 +150,17 @@ def run_drift_checks(
         if score_shift["p95_score"] > 0.9:
             alerts.append("Prediction score distribution has a very high p95.")
 
+    psi_by_feature = {}
+    for col in feature_columns:
+        psi = population_stability_index(
+            current_features[col].astype(float).to_numpy(),
+            expected_mean=float(reference["means"].get(col, 0.0)),
+            expected_std=max(float(reference["stds"].get(col, 1.0)), 1e-6),
+        )
+        psi_by_feature[col] = psi
+        if psi > 0.25:
+            alerts.append(f"{col} PSI {psi:.2f} exceeds 0.25 (material shift)")
+
     status = "alert" if alerts else "stable"
     return {
         "status": status,
@@ -145,10 +168,44 @@ def run_drift_checks(
             "rows": int(len(current_features)),
             "mean_shift_z": mean_shift,
             "missing_value_shift": missing_shift,
+            "psi": psi_by_feature,
             "prediction_score_distribution": score_shift,
             "alerts": alerts,
+            "model_version": get_model_version(out_dir),
         },
     }
+
+
+def population_stability_index(
+    current: np.ndarray,
+    expected_mean: float,
+    expected_std: float,
+    bins: int = 10,
+) -> float:
+    """Approximate PSI against a Gaussian reference fitted at training time."""
+    current = np.asarray(current, dtype=float)
+    current = current[np.isfinite(current)]
+    if current.size < 10:
+        return 0.0
+    edges = expected_mean + expected_std * np.linspace(-3, 3, bins + 1)
+    expected = np.diff(np.clip(_norm_cdf((edges - expected_mean) / expected_std), 0, 1))
+    expected = np.clip(expected, 1e-4, None)
+    expected = expected / expected.sum()
+    actual_counts, _ = np.histogram(current, bins=edges)
+    actual = actual_counts.astype(float) + 1e-4
+    actual = actual / actual.sum()
+    return float(np.sum((actual - expected) * np.log(actual / expected)))
+
+
+def _norm_cdf(x: np.ndarray) -> np.ndarray:
+    return 0.5 * (1.0 + np.tanh(np.sqrt(2 / np.pi) * np.asarray(x, dtype=float)))
+
+
+def get_model_version(artifact_dir: Path) -> str:
+    registry = load_registry(artifact_dir)
+    if not registry:
+        return "unregistered"
+    return str(registry[-1].get("model_version", "unregistered"))
 
 
 def _try_log_mlflow(record: dict[str, Any]) -> None:

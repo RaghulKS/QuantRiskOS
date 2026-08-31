@@ -1,29 +1,26 @@
-.PHONY: install dev test lint typecheck format train clean
+.PHONY: install test train ingest api dashboard report docker
 
 install:
 	python -m pip install --upgrade pip
-	python -m pip install -e .
-
-dev:
-	python -m pip install --upgrade pip
-	python -m pip install -e ".[dev]"
+	python -m pip install -r quant_risk_os/requirements.txt
 
 test:
-	pytest
+	cd quant_risk_os && pytest app/tests -q --tb=short
 
-lint:
-	ruff check .
-
-typecheck:
-	mypy src tests
-
-format:
-	ruff format .
-	ruff check . --fix
+ingest:
+	cd quant_risk_os && python scripts/ingest_real_data.py
 
 train:
-	finance-ai train --config config/default.toml
+	cd quant_risk_os && python scripts/train_all.py
 
-clean:
-	python -c "import shutil; [shutil.rmtree(p, ignore_errors=True) for p in ['artifacts', 'reports', '.pytest_cache', '.ruff_cache', '.mypy_cache']]"
+report:
+	cd quant_risk_os && python scripts/benchmark_report.py
 
+api:
+	cd quant_risk_os && uvicorn app.main:app --reload --port 8000
+
+dashboard:
+	cd quant_risk_os/frontend && npm install && npm run dev
+
+docker:
+	docker compose up --build

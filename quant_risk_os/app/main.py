@@ -1,17 +1,30 @@
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import data, explain, health, reports, risk, train
+from app.api import alerts, data, explain, health, market, reports, risk, train
 from app.database import init_db
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    init_db(drop_existing=False)
+    yield
 
 
 def create_app() -> FastAPI:
     app = FastAPI(
         title="QuantRiskOS",
-        description="Institutional-style financial ML risk, microstructure, and governance platform.",
-        version="0.1.0",
+        description=(
+            "Financial ML platform for transaction/fraud risk and market/liquidity risk: "
+            "anomaly detection, temporal validation, graph analytics, calibrated scores, "
+            "and model governance. Does not execute trades or report live PnL."
+        ),
+        version="2.0.0",
+        lifespan=lifespan,
     )
     app.add_middleware(
         CORSMiddleware,
@@ -26,13 +39,9 @@ def create_app() -> FastAPI:
     app.include_router(risk.router)
     app.include_router(explain.router)
     app.include_router(reports.router)
-
-    @app.on_event("startup")
-    def _startup() -> None:
-        init_db(drop_existing=False)
-
+    app.include_router(alerts.router)
+    app.include_router(market.router)
     return app
 
 
 app = create_app()
-

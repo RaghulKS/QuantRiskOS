@@ -1,131 +1,140 @@
 <div align="center">
 
-# 🌊 QuantRiskOS
+# QuantRiskOS
 
-**A Production-Style Financial Machine Learning Platform for Institutional Risk Research**
+**Financial ML for fraud risk, market/liquidity stress, anomaly detection, and model governance**
 
-[![Python Version](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://www.python.org/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.100%2B-009688.svg?style=flat&logo=FastAPI&logoColor=white)](https://fastapi.tiangolo.com)
-[![React](https://img.shields.io/badge/React-18.x-61DAFB.svg?style=flat&logo=React&logoColor=black)](https://reactjs.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![Python](https://img.shields.io/badge/python-3.11-blue.svg)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.111%2B-009688.svg)](https://fastapi.tiangolo.com)
+[![React](https://img.shields.io/badge/React-18-61DAFB.svg)](https://reactjs.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-*Synthetic market microstructure forecasting, graph-based suspicious network detection, and model governance—integrated into a unified, full-stack environment.*
-
-[Features](#-features) • [Architecture](#-architecture) • [Tech Stack](#-tech-stack) • [Quick Start](#-quick-start) • [Compliance](#-compliance-notice)
+Calibrated probability of abnormal *financial behavior* — not a trading bot, not a PnL engine, and not investment advice.
 
 </div>
 
----
+QuantRiskOS is a full-stack research platform with two coherent risk domains:
 
-> **Note**: The core modeling focuses rigorously on short-horizon Limit Order Book (LOB) behavior, fraud network topologies, feature attribution, monitoring, and auditability. The optional Analyst Assistant summarizes model outputs—such as metrics, SHAP values, and graph evidence—without making independent predictions.
+1. **Transaction / fraud risk** — detect abnormal payment behavior early, rank alerts, and attach evidence a risk analyst can investigate.
+2. **Market / liquidity risk** — quantify deteriorating volatility and liquidity state, score abnormal market conditions, and run stress scenarios.
 
-## 🚀 Features
+The previous synthetic fraud + limit-order-book scaffold is preserved where it is useful (account graphs, 10-level book sequence models). Public datasets are now first-class, and every artifact is labeled **real_public** or **synthetic**.
 
-### 🏦 Fraud & Anomaly Detection
-- **Synthetic Transactions**: Generates realistic synthetic transaction and LOB datasets.
-- **Pattern Recognition**: Encodes complex fraud patterns (rapid fund movement, shared-device rings, merchant laundering, high-velocity accounts, circular flows).
-- **NetworkX Graph Features**: Builds account-level topologies. Extracts PageRank, component sizes, fraud distances, and cycle indicators.
-- **Robust Baselines**: Leverages Isolation Forests, Random Forests, XGBoost, and Logistic Regression with time-aware splitting.
+## What this is
 
-### 📈 Microstructure Forecasting
-- **DeepLOB Integration**: Classifies next-move limit order book behaviors using deep learning approaches (Conv1D + LSTM) where PyTorch is available, gracefully degrading to scikit-learn backups.
-- **Performance Evaluation**: Comprehensive metrics spanning PR AUC, ROC AUC, precision/recall envelopes, and class calibration metrics.
+| Capability | Status |
+|---|---|
+| Interpretable baselines (logistic) | Yes |
+| Gradient boosting (XGBoost) with RF fallback | Yes |
+| Isolation Forest anomaly scores | Yes |
+| Temporal / lag features and time-aware splits | Yes |
+| Graph features (PageRank, cycles, fraud distance) | Yes, on the **graph-capable** dataset |
+| GraphSAGE GNN | Only when PyG is installed **and** the dataset has an account graph |
+| Probability calibration + uncertainty | Yes |
+| Cost-sensitive threshold optimization | Yes |
+| Walk-forward market validation | Yes |
+| Ranked alerts, explanations, registry, drift (incl. PSI) | Yes |
+| Trade execution / live PnL | **No. Never claimed.** |
 
-### 🔍 Interpretability & Governance
-- **Explainable AI (XAI)**: Native SHAP integration and permutation importance fallbacks.
-- **Artifact Registry**: Tracks comprehensive metrics, thresholds, model cards, and case reports. Tracks local metadata implicitly.
-- **React Dashboard**: End-to-end user interface providing analysts with summary layers and risk tables.
+## Data (real vs synthetic)
 
-## 🏗 Architecture
+See [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
 
-QuantRiskOS is built as a complete, independent stack:
+| Dataset | Domain | Origin | Graph? |
+|---|---|---|---|
+| ULB Credit Card Fraud (OpenML / public mirrors) | Transaction fraud | **real_public** | No — GNN is not applied |
+| QuantRiskOS account-network generator | Transaction fraud | **synthetic** | Yes — rings, cycles, shared devices |
+| Binance public klines + depth snapshots | Market / liquidity | **real_public** | No |
+| Synthetic 10-level LOB | Market microstructure diagnostic | **synthetic** | No |
 
-```mermaid
-flowchart TD
-    A[Synthetic Data Generators] -->|Fraud Labels / LOB Events| B(FastAPI + SQLAlchemy Service Layer)
-    B --> C[Feature Engineering Pipeline]
-    C -->|Network / Spatial / Spread / Imbalance| D{ML Pipelines}
-    D -->|Logistic Regression / XGBoost| E[Baseline Models]
-    D -->|DeepLOB / NetworkX| F[Advanced Models]
-    E --> G[(Artifacts & Governance)]
-    F --> G
-    G -->|Metrics, Model Cards, Drift Checks| H[React Dashboard + Analyst Summary]
+If a public download is blocked, loaders fall back to a schema-compatible generator and set `data_origin=synthetic_schema_compatible`. CI uses that path so tests do not depend on the network.
+
+## Architecture
+
+```text
+Public + synthetic pipelines (explicit provenance)
+        |
+        v
+Feature engineering (leakage-safe train-window statistics)
+        |
+        +-- Domain A: transaction/fraud
+        |     logistic | XGBoost/RF | IsolationForest | graph/GNN
+        |     calibration | cost threshold | subgroup & temporal stability
+        |
+        +-- Domain B: market/liquidity
+              vol/liquidity state | spread/depth/imbalance
+              walk-forward vol-spike model | stress scenarios
+        |
+        v
+Artifacts + JSON model registry + drift/PSI
+        |
+        v
+FastAPI  +  React analyst console (alerts, evidence, market state, governance)
 ```
 
-## 🛠 Tech Stack
-
-- **Backend / Data Science**: Python 3.9+, FastAPI, SQLAlchemy, Pandas, NumPy, scikit-learn, NetworkX. *(Optional: XGBoost, PyTorch, PyTorch Geometric, SHAP, MLflow)*
-- **Frontend**: React, Vite
-- **Infrastructure**: Docker & Docker Compose, PostgreSQL (or SQLite fallback)
-
-## 🚦 Quick Start
-
-### 1. Environment Setup
-
-Clone the repository and build the virtual environment:
+## Quick start
 
 ```bash
-git clone https://github.com/yourusername/QuantRiskOS.git
-cd QuantRiskOS/quant_risk_os
-
+cd quant_risk_os
 python -m venv .venv
-# Linux/macOS:
-source .venv/bin/activate
-# Windows:
-.venv\Scripts\activate
-
+# Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-```
 
-> **Database Setup**: SQLite is configured by default. To scale up to PostgreSQL, copy `.env.example` to `.env` and set `DATABASE_URL`.
-
-### 2. Generate Data & Train Models
-
-Populate the database with a synthetic dataset of limit order events and transaction histories:
-
-```bash
-python scripts/seed_data.py --transactions 50000 --lob-events 20000
-```
-
-Train all the baseline and advanced models dynamically mapping top features:
-
-```bash
+python scripts/seed_data.py --transactions 15000 --lob-events 8000
+python scripts/ingest_real_data.py --offline
 python scripts/train_all.py
-```
+python scripts/benchmark_report.py
 
-### 3. Start the Ecosystem
-
-Start up the API server:
-
-```bash
 uvicorn app.main:app --reload --port 8000
 ```
 
-*(Optional)* Start the entire backend ecosystem using Docker Compose:
-```bash
-cd ..
-docker-compose up --build
-```
-
-Launch the Analyst Dashboard:
+Dashboard:
 
 ```bash
-cd ../quant_risk_os/frontend  # or wherever frontend is located
+cd quant_risk_os/frontend
 npm install
 npm run dev
 ```
 
-Visit the dashboard at `http://localhost:5173`.
+Docker (API + Postgres):
 
-## 📜 Compliance Notice
+```bash
+docker compose up --build
+```
 
-This repository serves strictly as a **software scaffold** and **research example**. It does **not** provide investment, trading, or financial advice. Adopting these models for genuine market implementations mandates intensive checks addressing data licensing, exchange policies, regulatory compliance, risk calibration, and strict operational controls.
+## Validation
 
-## 🤝 Contributing
+**Fraud:** ROC-AUC, PR-AUC, recall at 1/5/10% FPR, cost-sensitive net value, Brier/calibration bins, subgroup (amount) and temporal-bucket stability.
 
-Contributions, issues, and feature requests are welcome! Feel free to check the [issues page](https://github.com/yourusername/QuantRiskOS/issues). 
+**Market:** expanding-window walk-forward, calibration, tail-event score lift, stress-test outputs. Short-horizon labels are *constructed* from subsequent realized volatility — documented, not hidden.
 
-## ⚖️ License
+Leakage controls: time-ordered splits; merchant/location rates and known-fraud graph distance fitted on the training window only.
 
-Distributed under the MIT License. See `LICENSE` for more information.
+## API surface
 
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/health` | DB + row counts + model version |
+| GET | `/data/catalog` | Provenance catalog |
+| POST | `/data/generate` | Synthetic account network + LOB |
+| POST | `/data/ingest/fraud` | ULB-style public fraud file |
+| POST | `/data/ingest/market` | Binance klines |
+| POST | `/train/fraud` | Account-graph fraud models |
+| POST | `/train/fraud/transactions` | Transaction-level public benchmark |
+| POST | `/train/lob` | Synthetic LOB sequence model |
+| POST | `/train/market` | Market vol/liquidity risk |
+| GET | `/risk/accounts` | Ranked account alerts |
+| GET | `/risk/account/{id}` | Features, graph, history |
+| GET | `/alerts` | Cross-domain ranked alerts |
+| GET | `/market/state` | Vol/liquidity dashboard |
+| GET | `/registry` | Model registry + datasets |
+| GET | `/monitoring/drift` | Feature/score/PSI drift |
+| GET | `/explain/account/{id}` | Reason codes + attribution |
+
+## Compliance
+
+Research software. Not investment, trading, credit, or compliance advice. Public market data is used under exchange terms for research. Do not deploy without independent model-risk review, data licensing, and operational controls.
+
+## License
+
+MIT. See `LICENSE`.
